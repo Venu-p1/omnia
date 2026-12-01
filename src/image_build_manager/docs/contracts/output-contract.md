@@ -78,8 +78,8 @@ bucket or S3 scheme.
 | `functional_group_images[].<architecture>[].kernel` | string | Exact endpoint-relative kernel object path (`vmlinuz*`) |
 | `functional_group_images[].<architecture>[].initrd` | string | Exact endpoint-relative initrd object path (`initramfs*`) |
 | `functional_group_images[].<architecture>[].image` | string | Exact endpoint-relative rootfs object path (`rhel*` or `rootfs.squashfs`) |
-| `functional_group_images[].<architecture>[].oci` | object | Optional; written only for functional groups processed by the external registry push (`external_oci_registry` set). Existing consumers that read only the three fields above are unaffected |
-| `...oci.registry_mode` | string | `external` when the image was pushed, `local` when the push failed |
+| `functional_group_images[].<architecture>[].oci` | object | Optional; written for every functional group whose OCI image was packaged, including local-only builds (no `external_oci_registry`). Existing consumers that read only the three fields above are unaffected |
+| `...oci.registry_mode` | string | `external` when the image was pushed. `local` when the image is kept only in the local registry: a local-only build, or a push that failed (in that case `error` is also set) |
 | `...oci.reference` | string | Local registry reference with the catalog-digest (or release) tag |
 | `...oci.external_reference` | string | External registry reference; present only when `registry_mode` is `external` |
 | `...oci.digest` | string | Manifest digest (`sha256:...`) shared by all tags; remote digests were verified equal |
