@@ -26,7 +26,10 @@ Covers:
 - TC-NFT-013: GPG verification is never disabled (Req-SEC-D-1)
 """
 
+import json
+
 from library.functions.fg_non_pulp_func import (
+    RELEASE_SUITE_MEMBERS,
     check_fg_pipeline_evidence_dual_gitlab,
     check_fg_release_qualification_single_build,
     evaluate_non_pulp_node,
@@ -235,17 +238,141 @@ gpgcheck=0
         assert record.stages["cloud_init"]["result"] == "passed"
         assert record.stages["services"]["result"] == "passed"
 
-    def test_check_fg_release_qualification_single_build_success(self):
-        """TC-FVT-013: check_fg_release_qualification_single_build passes with valid build."""
-        result = check_fg_release_qualification_single_build(None)
-        assert result["success"] is True
-        assert "Single-build release qualification" in result["details"]["summary"]
 
-    def test_check_fg_pipeline_evidence_dual_gitlab_success(self):
-        """TC-FVT-020: check_fg_pipeline_evidence_dual_gitlab passes with pipeline evidence."""
-        result = check_fg_pipeline_evidence_dual_gitlab(None)
+
+class TestReleaseGateAndNegativeCases:
+    """Release-gate and negative-case contracts (AC-013, AC-025, Req-SEC-D-1)."""
+
+    def test_release_gate_off_skips_suite_check(self, monkeypatch):
+        """Scenario: a non-release run does not claim release evidence."""
+        monkeypatch.delenv("OMNIA_RELEASE_GATE", raising=False)
+        result = check_fg_release_qualification_single_build(None)
+        assert result["skipped"] is True
         assert result["success"] is True
-        assert "Pipeline-level cadence evidence" in result["details"]["summary"]
+
+    def test_release_gate_without_results_fails(self, monkeypatch):
+        """Scenario: a release gate with no suite evidence is not evidenced."""
+        monkeypatch.setenv("OMNIA_RELEASE_GATE", "true")
+        monkeypatch.delenv("OMNIA_RELEASE_SUITE_RESULTS", raising=False)
+        monkeypatch.delenv("OMNIA_CANDIDATE_BUILD_ID", raising=False)
+        result = check_fg_release_qualification_single_build(None)
+        assert result["success"] is False
+        assert "not evidenced" in result["error"]
+
+    def test_release_suite_passes_on_one_build(self, monkeypatch, tmp_path):
+        """Scenario: All members pass on one build."""
+        results = [
+            {"member": m, "build_id": "b-1", "status": "passed"} for m in RELEASE_SUITE_MEMBERS
+        ]
+        path = tmp_path / "suite.json"
+        path.write_text(json.dumps(results), encoding="utf-8")
+        monkeypatch.setenv("OMNIA_RELEASE_GATE", "true")
+        monkeypatch.setenv("OMNIA_CANDIDATE_BUILD_ID", "b-1")
+        monkeypatch.setenv("OMNIA_RELEASE_SUITE_RESULTS", str(path))
+        assert check_fg_release_qualification_single_build(None)["success"] is True
+
+    def test_release_suite_mixed_builds_rejected(self, monkeypatch, tmp_path):
+        """Scenario: Mixed-build evidence is not accepted."""
+        results = [
+            {"member": m, "build_id": "b-1", "status": "passed"} for m in RELEASE_SUITE_MEMBERS
+        ]
+        results[0]["build_id"] = "b-0"
+        path = tmp_path / "suite.json"
+        path.write_text(json.dumps(results), encoding="utf-8")
+        monkeypatch.setenv("OMNIA_RELEASE_GATE", "true")
+        monkeypatch.setenv("OMNIA_CANDIDATE_BUILD_ID", "b-1")
+        monkeypatch.setenv("OMNIA_RELEASE_SUITE_RESULTS", str(path))
+        result = check_fg_release_qualification_single_build(None)
+        assert result["success"] is False
+        assert "ran on build 'b-0'" in result["error"]
+
+    def test_release_suite_missing_member_rejected(self, monkeypatch, tmp_path):
+        """Scenario: A required member with no result fails the suite."""
+        results = [
+            {"member": m, "build_id": "b-1", "status": "passed"}
+            for m in RELEASE_SUITE_MEMBERS[:-1]
+        ]
+        path = tmp_path / "suite.json"
+        path.write_text(json.dumps(results), encoding="utf-8")
+        monkeypatch.setenv("OMNIA_RELEASE_GATE", "true")
+        monkeypatch.setenv("OMNIA_CANDIDATE_BUILD_ID", "b-1")
+        monkeypatch.setenv("OMNIA_RELEASE_SUITE_RESULTS", str(path))
+        result = check_fg_release_qualification_single_build(None)
+        assert result["success"] is False
+        assert f"missing suite member '{RELEASE_SUITE_MEMBERS[-1]}'" in result["error"]
+
+    def test_pipeline_gate_off_skips(self, monkeypatch):
+        """Scenario: Outside a release gate, pipeline evidence is not claimed."""
+        monkeypatch.delenv("OMNIA_RELEASE_GATE", raising=False)
+        assert check_fg_pipeline_evidence_dual_gitlab(None)["skipped"] is True
+
+    def test_pipeline_external_missing_fails_safely(self, monkeypatch):
+        """Scenario: No external GitLab run, so external-mode run is not evidenced."""
+        monkeypatch.setenv("OMNIA_RELEASE_GATE", "true")
+        monkeypatch.setenv("CI_PIPELINE_ID", "101")
+        monkeypatch.delenv("CI_EXTERNAL_PIPELINE_ID", raising=False)
+        result = check_fg_pipeline_evidence_dual_gitlab(None)
+        assert result["success"] is False
+        assert "external-mode run not evidenced" in result["error"]
+
+    def test_pipeline_both_modes_identified_passes(self, monkeypatch):
+        """Scenario: Both GitLab modes have a pipeline run."""
+        monkeypatch.setenv("OMNIA_RELEASE_GATE", "true")
+        monkeypatch.setenv("CI_PIPELINE_ID", "101")
+        monkeypatch.setenv("CI_EXTERNAL_PIPELINE_ID", "202")
+        assert check_fg_pipeline_evidence_dual_gitlab(None)["success"] is True
+
+    def test_oim_pulp_mirror_gpgcheck_off_is_accepted(self, monkeypatch):
+        """The OIM's own Pulp mirror is exempt from the customer GPG rule."""
+        monkeypatch.setenv("SYSTEM_ADMIN_NIC_IPV4", "192.0.2.10")
+        repos = [{
+            "id": "offline",
+            "baseurl": "https://192.0.2.10:2225/pulp/content/offline_repo/x/",
+            "enabled": True,
+            "gpgcheck": False,
+        }]
+        ok, insecure, _ = verify_repository_signature_enforcement(repos)
+        assert ok is True
+        assert not insecure
+
+    def test_customer_repo_gpgcheck_off_fails(self, monkeypatch):
+        """Scenario: A customer repository with gpgcheck=0 fails and is named."""
+        monkeypatch.setenv("SYSTEM_ADMIN_NIC_IPV4", "192.0.2.10")
+        repos = [{
+            "id": "customer",
+            "baseurl": "https://repo.example.com/rhel/",
+            "enabled": True,
+            "gpgcheck": False,
+        }]
+        ok, insecure, findings = verify_repository_signature_enforcement(repos)
+        assert ok is False
+        assert insecure == ["customer"]
+        assert "customer" in findings[0]
+
+    def test_pulp_path_on_other_host_is_not_exempt(self, monkeypatch):
+        """Only the OIM's own mirror is exempt; a Pulp-like path on another host is not."""
+        monkeypatch.setenv("SYSTEM_ADMIN_NIC_IPV4", "192.0.2.10")
+        repos = [{
+            "id": "spoof",
+            "baseurl": "https://198.51.100.7:2225/pulp/content/x/",
+            "enabled": True,
+            "gpgcheck": False,
+        }]
+        ok, insecure, _ = verify_repository_signature_enforcement(repos)
+        assert ok is False
+        assert insecure == ["spoof"]
+
+    def test_unset_oim_ip_is_fail_closed(self, monkeypatch):
+        """Without SYSTEM_ADMIN_NIC_IPV4 no repository is exempt."""
+        monkeypatch.delenv("SYSTEM_ADMIN_NIC_IPV4", raising=False)
+        repos = [{
+            "id": "offline",
+            "baseurl": "https://192.0.2.10:2225/pulp/content/offline_repo/x/",
+            "enabled": True,
+            "gpgcheck": False,
+        }]
+        ok, _, _ = verify_repository_signature_enforcement(repos)
+        assert ok is False
 
     def test_airgap_network_trace_success_and_breach(self):
         """TC-NFT-012: Air-gapped network trace passes on allowed and detects Pulp breach."""

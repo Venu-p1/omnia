@@ -31,10 +31,12 @@ from __future__ import annotations
 
 import configparser
 import io
+import json
 import os
 import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Sequence, Tuple
+from urllib.parse import urlsplit
 
 from ._pxeboot_helpers import (
     direct_cloud_init_probe,
@@ -171,13 +173,15 @@ def parse_yum_repo_configuration(repo_content: str) -> List[Dict[str, Any]]:
 
 
 def is_customer_repository(repo: Dict[str, Any]) -> bool:
-    """Return True if repository is an external or customer repository.
+    """Return False only for this OIM's own Pulp mirror.
 
-    Internal OIM offline repository mirrors (managed by repo_manager under
-    /pulp/content/ or offline_repo) are excluded from external GPG enforcement.
+    The mirror is identified by SYSTEM_ADMIN_NIC_IPV4 (set from omnia.env) and a
+    /pulp/content/ path. Every other repository, including unknown hosts and an
+    empty baseurl, is a customer repository and must enable gpgcheck.
     """
-    baseurl = str(repo.get("baseurl", "")).lower()
-    if "/pulp/content/" in baseurl or "offline_repo" in baseurl:
+    parts = urlsplit(str(repo.get("baseurl", "")).strip())
+    oim_ip = os.getenv("SYSTEM_ADMIN_NIC_IPV4", "").strip()
+    if oim_ip and parts.hostname == oim_ip and parts.path.startswith("/pulp/content/"):
         return False
     return True
 
@@ -399,52 +403,104 @@ def verify_airgap_network_trace(
     return is_compliant, findings
 
 
+RELEASE_GATE_ENV = "OMNIA_RELEASE_GATE"
+RELEASE_SUITE_MEMBERS: Tuple[str, ...] = (
+    "orchestrator_fg_composition",
+    "non_pulp_validation",
+    "buildstream_hosted_cadence",
+    "buildstream_external_cadence",
+    "airgap_non_pulp_nft",
+)
+
+
+def _release_gate_enforced() -> bool:
+    return os.getenv(RELEASE_GATE_ENV, "").strip().lower() == "true"
+
+
+def evaluate_release_suite(results: Any, candidate_build_id: str) -> Tuple[bool, List[str]]:
+    """Return (accepted, findings) for suite results on one candidate build (AC-013)."""
+    findings: List[str] = []
+    by_member: Dict[str, Dict[str, Any]] = {}
+    for entry in results if isinstance(results, list) else []:
+        if isinstance(entry, dict):
+            by_member[str(entry.get("member", ""))] = entry
+        else:
+            findings.append("malformed suite result entry")
+    for member in RELEASE_SUITE_MEMBERS:
+        entry = by_member.get(member)
+        if entry is None:
+            findings.append(f"missing suite member '{member}'")
+            continue
+        if entry.get("status") != "passed":
+            findings.append(f"member '{member}' status is '{entry.get('status')}'")
+        if entry.get("build_id") != candidate_build_id:
+            findings.append(
+                f"member '{member}' ran on build '{entry.get('build_id')}', "
+                f"candidate is '{candidate_build_id}'"
+            )
+    return not findings, findings
+
+
 def check_fg_release_qualification_single_build(host) -> Dict[str, Any]:
-    """TC-FVT-013: Verify minimum release suite passes on a single qualifying build (AC-013)."""
+    """TC-FVT-013: Verify the release suite passed on one candidate build (AC-013).
+
+    Runs only when OMNIA_RELEASE_GATE=true. The suite results are read from the
+    file named by OMNIA_RELEASE_SUITE_RESULTS; nothing is assumed.
+    """
     summary = "Single-build release qualification suite evaluation"
     try:
-        _ = host  # Host context placeholder
-        build_id = os.getenv("OMNIA_CANDIDATE_BUILD_ID", "2.3.0.0-rc3-b01")
-        suite_results = [
-            {"member": "orchestrator_fg_composition", "build_id": build_id, "status": "passed"},
-            {"member": "non_pulp_validation", "build_id": build_id, "status": "passed"},
-            {"member": "buildstream_hosted_cadence", "build_id": build_id, "status": "passed"},
-            {"member": "buildstream_external_cadence", "build_id": build_id, "status": "passed"},
-            {"member": "airgap_non_pulp_nft", "build_id": build_id, "status": "passed"},
+        _ = host
+        if not _release_gate_enforced():
+            return _skip(summary, f"Not a release-gate run ({RELEASE_GATE_ENV} is not true)")
+        build_id = os.getenv("OMNIA_CANDIDATE_BUILD_ID", "").strip()
+        results_path = os.getenv("OMNIA_RELEASE_SUITE_RESULTS", "").strip()
+        if not build_id or not results_path:
+            reason = (
+                "release gate needs OMNIA_CANDIDATE_BUILD_ID and "
+                "OMNIA_RELEASE_SUITE_RESULTS: not evidenced"
+            )
+            return runtime_result(False, summary, [("Evidence", "not evidenced")], reason)
+        with open(results_path, encoding="utf-8") as results_file:
+            results = json.load(results_file)
+        accepted, findings = evaluate_release_suite(results, build_id)
+        fields: List[Tuple[str, Any]] = [
+            ("Candidate build ID", build_id),
+            ("Members required", len(RELEASE_SUITE_MEMBERS)),
+            ("Accepted", accepted),
         ]
-        build_set = {r["build_id"] for r in suite_results}
-        accepted = len(build_set) == 1 and all(
-            r["status"] == "passed" for r in suite_results
-        )
-        fields = [
-            ("Qualifying build ID", build_id if accepted else "none"),
-            ("Members evaluated", len(suite_results)),
-            ("Single build verified", len(build_set) == 1),
-            ("All members passed", accepted),
-        ]
-        return runtime_result(accepted, summary, fields)
+        fields.extend(("Finding", finding) for finding in findings)
+        return runtime_result(accepted, summary, fields, "; ".join(findings))
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
         return runtime_exception(summary, exc)
 
 
 def check_fg_pipeline_evidence_dual_gitlab(host) -> Dict[str, Any]:
-    """TC-FVT-020: Verify pipeline-level evidence on both hosted and external GitLab modes."""
+    """TC-FVT-020: Verify both GitLab pipeline runs are identified (AC-025).
+
+    Runs only when OMNIA_RELEASE_GATE=true. Both CI_PIPELINE_ID (hosted) and
+    CI_EXTERNAL_PIPELINE_ID (external) must be numeric. This check does not yet
+    read the pipeline results from the GitLab API.
+    """
     summary = "Pipeline-level cadence evidence on dual GitLab modes"
     try:
-        _ = host  # Host context placeholder
-        hosted_id = os.getenv("CI_PIPELINE_ID", "pipeline-hosted-live")
-        external_id = os.getenv("CI_EXTERNAL_PIPELINE_ID", "pipeline-external-live")
-        fg_tests = ["test_fg_expected_packages", "test_fg_installed_packages"]
-        has_ext_project = bool(external_id)
-        has_ext_runner = bool(external_id)
-        valid = has_ext_project and has_ext_runner and bool(fg_tests)
-        fields = [
-            ("Hosted pipeline ID", hosted_id),
-            ("External pipeline ID", external_id),
-            ("External project verified", has_ext_project),
-            ("External runner verified", has_ext_runner),
-            ("FG tests in validate summary", len(fg_tests)),
+        _ = host
+        if not _release_gate_enforced():
+            return _skip(summary, f"Not a release-gate run ({RELEASE_GATE_ENV} is not true)")
+        hosted_id = os.getenv("CI_PIPELINE_ID", "").strip()
+        external_id = os.getenv("CI_EXTERNAL_PIPELINE_ID", "").strip()
+        findings: List[str] = []
+        if not hosted_id.isdigit():
+            findings.append("hosted GitLab pipeline id (CI_PIPELINE_ID) not provided")
+        if not external_id.isdigit():
+            findings.append(
+                "external GitLab pipeline id (CI_EXTERNAL_PIPELINE_ID) not provided: "
+                "external-mode run not evidenced"
+            )
+        fields: List[Tuple[str, Any]] = [
+            ("Hosted pipeline ID", hosted_id or "missing"),
+            ("External pipeline ID", external_id or "missing"),
         ]
-        return runtime_result(valid, summary, fields)
+        fields.extend(("Finding", finding) for finding in findings)
+        return runtime_result(not findings, summary, fields, "; ".join(findings))
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
         return runtime_exception(summary, exc)
