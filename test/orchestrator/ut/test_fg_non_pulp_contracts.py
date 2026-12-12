@@ -1,6 +1,6 @@
 # ****
 # Secure code generated utilizing Code Guardian.
-# Applicable rules used: CG-INPUT-001.3, CG-INPUT-001.5
+# Applicable rules used: CG-INPUT-001.3, CG-INPUT-001.5, CG-DESER-001.3, CG-DESER-001.1
 # ****
 
 # Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
@@ -30,6 +30,7 @@ import json
 
 from library.functions.fg_non_pulp_func import (
     RELEASE_SUITE_MEMBERS,
+    parse_declared_packages,
     check_fg_pipeline_evidence_dual_gitlab,
     check_fg_release_qualification_single_build,
     evaluate_non_pulp_node,
@@ -386,3 +387,25 @@ class TestReleaseGateAndNegativeCases:
         breached, b_findings = verify_airgap_network_trace(bad_calls, allowed)
         assert breached is False
         assert any("Pulp endpoint" in f for f in b_findings)
+
+
+class TestFirstBootDeclaredPackages:
+    """AC-014: first-boot packages come from the group's cloud-init runcmd, not a fixed list."""
+
+    def test_dnf_install_with_repo_options_is_parsed(self):
+        """Scenario: the customer-repo install command yields the declared package."""
+        runcmd = ["dnf -y --disablerepo=* --enablerepo=fg_customer install fgcustomagent"]
+        assert parse_declared_packages(runcmd) == ["fgcustomagent"]
+
+    def test_several_packages_and_yum_are_parsed(self):
+        """Scenario: multiple packages on one line, and yum as the package manager."""
+        assert parse_declared_packages(["yum install -y agent-a agent-b"]) == ["agent-a", "agent-b"]
+
+    def test_non_package_commands_are_ignored(self):
+        """Scenario: commands that do not install packages declare nothing."""
+        assert parse_declared_packages(["systemctl enable nginx", "echo done"]) == []
+
+    def test_missing_or_malformed_runcmd_is_empty(self):
+        """Scenario: absent or non-list runcmd declares nothing and does not raise."""
+        assert parse_declared_packages(None) == []
+        assert parse_declared_packages("dnf install x") == []

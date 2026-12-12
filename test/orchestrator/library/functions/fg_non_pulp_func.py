@@ -1,6 +1,6 @@
 # ****
 # Secure code generated utilizing Code Guardian.
-# Applicable rules used: CG-INPUT-001.3, CG-INPUT-001.5
+# Applicable rules used: CG-INPUT-001.3, CG-INPUT-001.5, CG-DESER-001.3, CG-DESER-001.1
 # ****
 
 # Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
@@ -33,10 +33,13 @@ import configparser
 import io
 import json
 import os
+import posixpath
 import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Sequence, Tuple
 from urllib.parse import urlsplit
+
+from .project_func import resolve_target_input_project_path
 
 from ._pxeboot_helpers import (
     direct_cloud_init_probe,
@@ -45,8 +48,12 @@ from ._pxeboot_helpers import (
     runtime_exception,
     runtime_result,
 )
+from ._prepare_helpers import read_yaml_mapping
 from ._workload_helpers import optional_skip as _skip
 from .fg_validation_func import (
+    _check_build_status_origin,
+    _check_node_services_and_ci,
+    _resolve_build_status,
     NodeValidationRecord,
     ValidationResultAggregator,
     parse_rpm_query_output,
@@ -300,6 +307,30 @@ def evaluate_non_pulp_node(
     )
 
 
+def parse_declared_packages(runcmd: Any) -> List[str]:
+    """Return the packages named after 'install' in dnf or yum runcmd entries (AC-014)."""
+    packages: List[str] = []
+    for entry in runcmd if isinstance(runcmd, list) else []:
+        if not isinstance(entry, str) or not re.search(r"\b(dnf|yum)\b", entry):
+            continue
+        match = re.search(r"\binstall\s+(.+)$", entry)
+        if match:
+            packages += [token for token in match.group(1).split() if not token.startswith("-")]
+    return packages
+
+
+def _declared_first_boot_packages(host, fg_name: str) -> List[str]:
+    """Read the packages a flexible group installs on first boot from its cloud-init file."""
+    input_dir = resolve_target_input_project_path(host)
+    config = read_yaml_mapping(host, posixpath.join(input_dir, "functional_group_config.yml"))
+    group = (config.get("groups") or {}).get(fg_name) or {}
+    config_file = str((group.get("cloud_init") or {}).get("config_file") or "").strip()
+    if not config_file:
+        return []
+    cloud_init = read_yaml_mapping(host, posixpath.join(input_dir, config_file))
+    return parse_declared_packages(cloud_init.get("runcmd"))
+
+
 def check_fg_non_pulp_repositories(host) -> Dict[str, Any]:
     """TC-FVT-014: Validation independence from Pulp and repo_status.yml.
 
@@ -318,9 +349,12 @@ def check_fg_non_pulp_repositories(host) -> Dict[str, Any]:
             return _skip(summary, "No flexible group nodes available")
 
         aggregator = ValidationResultAggregator()
+        build_status = _resolve_build_status(host)
         validated_nodes = 0
         all_passed = True
         node_details: List[Tuple[str, str]] = []
+        fg_name = rows[0].get("EXPECTED_FUNCTIONAL_GROUP", "")
+        declared_packages = _declared_first_boot_packages(host, fg_name)
 
         for row in rows:
             hostname = row["HOSTNAME"]
@@ -334,18 +368,18 @@ def check_fg_non_pulp_repositories(host) -> Dict[str, Any]:
             repo_cmd = remote_command(host, row, "cat /etc/yum.repos.d/*.repo 2>/dev/null || true")
             repo_configs = parse_yum_repo_configuration(repo_cmd.stdout)
 
-            # Probe cloud-init and service status
             ci_ok, _ci_detail = direct_cloud_init_probe(host, row)
+            services_ok, _services_detail = _check_node_services_and_ci(host, row)
+            is_external, _is_omnia_built = _check_build_status_origin(build_status, fg)
 
-            # Evaluate non-Pulp node rules
             result = evaluate_non_pulp_node(
                 row=row,
-                origin="external",
-                cloud_init_packages=[],
+                origin="external" if is_external else "omnia_built",
+                cloud_init_packages=declared_packages,
                 installed_packages=installed_pkgs,
                 repo_configs=repo_configs,
                 cloud_init_ok=ci_ok,
-                services_ok=True,
+                services_ok=services_ok,
                 pulp_accessed=False,
                 repo_status_read=False,
             )
