@@ -1,6 +1,6 @@
 # ****
 # Secure code generated utilizing Code Guardian.
-# Applicable rules used: CG-INPUT-001.3, CG-INPUT-001.5, CG-DESER-001.3, CG-DESER-001.1
+# Applicable rules used: CG-INPUT-001.3, CG-INPUT-001.5, CG-DESER-001.3, CG-DESER-001.1, CG-CONFIG-001.5
 # ****
 
 # Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
@@ -27,6 +27,9 @@ Covers:
 """
 
 import json
+from types import SimpleNamespace
+
+from library.functions import fg_non_pulp_func as fg_non_pulp_module
 
 from library.functions.fg_non_pulp_func import (
     RELEASE_SUITE_MEMBERS,
@@ -409,3 +412,12 @@ class TestFirstBootDeclaredPackages:
         """Scenario: absent or non-list runcmd declares nothing and does not raise."""
         assert parse_declared_packages(None) == []
         assert parse_declared_packages("dnf install x") == []
+
+    def test_missing_functional_group_config_declares_nothing(self, monkeypatch):
+        """Catalog-only FG deployments have no functional_group_config.yml; no error is raised."""
+        host = SimpleNamespace(file=lambda _path: SimpleNamespace(is_file=False))
+        monkeypatch.setattr(
+            fg_non_pulp_module, "resolve_target_input_project_path", lambda _host: "/input"
+        )
+        declared = getattr(fg_non_pulp_module, "_declared_first_boot_packages")
+        assert declared(host, "fg_web_rhel_10_2_x86_64") == []

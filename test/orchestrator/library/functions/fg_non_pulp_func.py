@@ -1,6 +1,6 @@
 # ****
 # Secure code generated utilizing Code Guardian.
-# Applicable rules used: CG-INPUT-001.3, CG-INPUT-001.5, CG-DESER-001.3, CG-DESER-001.1
+# Applicable rules used: CG-INPUT-001.3, CG-INPUT-001.5, CG-DESER-001.3, CG-DESER-001.1, CG-CONFIG-001.5
 # ****
 
 # Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
@@ -322,7 +322,10 @@ def parse_declared_packages(runcmd: Any) -> List[str]:
 def _declared_first_boot_packages(host, fg_name: str) -> List[str]:
     """Read the packages a flexible group installs on first boot from its cloud-init file."""
     input_dir = resolve_target_input_project_path(host)
-    config = read_yaml_mapping(host, posixpath.join(input_dir, "functional_group_config.yml"))
+    config_path = posixpath.join(input_dir, "functional_group_config.yml")
+    if not host.file(config_path).is_file:
+        return []
+    config = read_yaml_mapping(host, config_path)
     group = (config.get("groups") or {}).get(fg_name) or {}
     config_file = str((group.get("cloud_init") or {}).get("config_file") or "").strip()
     if not config_file:
@@ -439,11 +442,15 @@ def verify_airgap_network_trace(
 
 RELEASE_GATE_ENV = "OMNIA_RELEASE_GATE"
 RELEASE_SUITE_MEMBERS: Tuple[str, ...] = (
-    "orchestrator_fg_composition",
-    "non_pulp_validation",
-    "buildstream_hosted_cadence",
-    "buildstream_external_cadence",
-    "airgap_non_pulp_nft",
+    "fr3_deployed_node_checks",
+    "fr4_recovery_validation",
+    "fr6_1_pure_deployment",
+    "fr6_1_mixed_deployment",
+    "fr6_1_hybrid_deployment",
+    "fr6_2_reference_fg",
+    "fr7_non_pulp_run",
+    "fr10_hosted_gitlab",
+    "fr10_external_gitlab",
 )
 
 
