@@ -1,6 +1,7 @@
 # ****
 # Secure code generated utilizing Code Guardian.
-# Applicable rules used: CG-INPUT-001.3, CG-INPUT-001.5, CG-DESER-001.3, CG-DESER-001.1, CG-CONFIG-001.5
+# Applicable rules used: CG-INPUT-001.3, CG-INPUT-001.5, CG-DESER-001.3, CG-DESER-001.1,
+#   CG-CONFIG-001.5
 # ****
 
 # Copyright 2026 Dell Inc. or its subsidiaries. All Rights Reserved.
