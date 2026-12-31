@@ -1192,7 +1192,7 @@ def check_mount_config_oim_mount(host) -> Dict[str, Any]:
                 host,
                 f"findmnt -rn -o SOURCE {mount_point}",
             )
-            actual_source = src_cmd.stdout.strip()
+            actual_source = src_cmd.stdout.strip().splitlines()[-1].strip() if src_cmd.stdout.strip() else ""
             if not actual_source:
                 problems.append("mounted but findmnt returned no source")
             else:
