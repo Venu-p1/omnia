@@ -358,6 +358,11 @@ from .local_storage_precheck_func import (
     check_precheck_local_storage_semantic_rules,
     check_precheck_local_storage_targeting,
 )
+from .ktest_pxeboot_func import (
+    check_ktest_dmesg_cleanliness,
+    check_ktest_kernel_subsystems_health,
+    check_ktest_suite_execution,
+)
 from .minimal_os_pxeboot_func import (
     check_minimal_os_additional_packages,
     check_minimal_os_additional_packages_fallback,
@@ -786,6 +791,9 @@ __all__ = [
     "check_kafka_storageclass_properties",
     "check_default_storageclass_unchanged",
     "check_topolvm_kafka_dynamic_provisioning",
+    "check_ktest_dmesg_cleanliness",
+    "check_ktest_kernel_subsystems_health",
+    "check_ktest_suite_execution",
     "check_lifecycle_fresh_install",
     "check_lifecycle_performance",
     "check_lifecycle_provision_verify",

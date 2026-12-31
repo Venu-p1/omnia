@@ -106,6 +106,35 @@ class TestValidateSuccess:
 
         assert response.status_code == 202
 
+    def test_returns_202_with_ktest_scenario(
+        self, client, auth_headers, job_with_completed_restart, nfs_queue_dir
+    ):
+        """Test validate request with ktest scenario returns 202 accepted."""
+        with patch(
+            "infra.repositories.nfs_playbook_queue_request_repository"
+            ".NfsPlaybookQueueRequestRepository.is_available",
+            return_value=True,
+        ), patch(
+            "infra.repositories.nfs_playbook_queue_request_repository"
+            ".NfsPlaybookQueueRequestRepository.write_request",
+            return_value=nfs_queue_dir / "requests" / "test.json",
+        ):
+            response = client.post(
+                f"/api/v1/jobs/{job_with_completed_restart}/stages/validate",
+                headers=auth_headers,
+                json={
+                    "scenario_names": ["ktest"],
+                    "test_suite": "buildstream",
+                    "timeout_minutes": 60,
+                },
+            )
+
+        assert response.status_code == 202
+        data = response.json()
+        assert data["job_id"] == job_with_completed_restart
+        assert data["stage"] == "validate"
+        assert data["status"] == "accepted"
+
     def test_queue_submission_has_molecule_command_type(
         self, client, auth_headers, job_with_completed_restart, nfs_queue_dir, monkeypatch
     ):

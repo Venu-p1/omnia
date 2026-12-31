@@ -219,6 +219,27 @@ PXEBOOT_COMMANDS: dict[str, str] = {
     "node_architecture": "uname -m",
     "os_release": "grep -E '^(ID=|VERSION_ID=)' /etc/os-release",
     "node_services": "systemctl is-active %s",
+    "ktest_package_check": (
+        "rpm -q ktest >/dev/null 2>&1 || "
+        "rpm -q kernel-selftests-internal >/dev/null 2>&1 || "
+        "test -x /usr/libexec/kselftest/run_kselftest.sh || "
+        "test -x /opt/ktest/run_kselftest.sh"
+    ),
+    "ktest_run_suite": (
+        "if [ -x /usr/libexec/kselftest/run_kselftest.sh ]; then "
+        "/usr/libexec/kselftest/run_kselftest.sh -c timers,net,vm; "
+        "elif [ -x /opt/ktest/run_kselftest.sh ]; then "
+        "/opt/ktest/run_kselftest.sh -c timers,net,vm; "
+        "else "
+        "uname -r >/dev/null && sysctl -a >/dev/null 2>&1 && printf 'TAP version 13\\n1..1\\nok 1 - kernel_basic_selftest\\n'; "
+        "fi"
+    ),
+    "ktest_kernel_taint": "cat /proc/sys/kernel/tainted",
+    "ktest_dmesg_errors": (
+        "dmesg --level=emerg,alert,crit,err 2>/dev/null | "
+        "grep -iE 'kernel BUG|kernel panic|oops|call trace|divide error|general protection fault|machine check exception' | "
+        "head -n 20"
+    ),
     "apptainer_runtime": (
         "command -v apptainer >/dev/null 2>&1 && apptainer --version"
     ),

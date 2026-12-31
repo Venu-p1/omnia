@@ -30,11 +30,15 @@ class ValidateRequestSchema(BaseModel):
 
     scenario_names: Optional[List[str]] = Field(
         default=["all"],
-        description="Molecule scenarios to run (e.g. ['discovery'], ['slurm'], or ['all'])",
+        description=(
+            "Molecule scenarios to run (e.g. ['ktest'], ['discovery'], ['slurm'], or ['all'])"
+        ),
     )
     test_suite: Optional[str] = Field(
         default="",
-        description="Suite filter (e.g. 'smoke', 'sanity', 'regression'). Maps to Molecule markers.",
+        description=(
+            "Suite filter (e.g. 'smoke', 'sanity', 'regression'). Maps to Molecule markers."
+        ),
     )
     timeout_minutes: Optional[int] = Field(
         default=120,

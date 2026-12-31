@@ -1748,6 +1748,22 @@ PXEBOOT_TEST_CASES: dict[str, dict[str, str]] = {  # pylint: disable=syntax-erro
         "title": "Verify no plaintext secrets in image on OS-only nodes",
         "component": "Minimal OS no embedded credentials",
     },
+    # ── Kernel validation suite (Ktest / kselftest) ─────────────────────
+    "ktest_suite_execution": {
+        "id": "ORCH_FVT_PXEBOOT_V130",
+        "title": "Verify kernel validation suite (kselftest) on all nodes",
+        "component": "Kernel validation suite (ktest)",
+    },
+    "ktest_kernel_subsystems_health": {
+        "id": "ORCH_FVT_PXEBOOT_V131",
+        "title": "Verify kernel health and untainted status across all nodes",
+        "component": "Kernel health validation",
+    },
+    "ktest_dmesg_cleanliness": {
+        "id": "ORCH_FVT_PXEBOOT_V132",
+        "title": "Verify kernel dmesg log cleanliness on all nodes",
+        "component": "Kernel dmesg validation",
+    },
     # ── Additional cloud-init (V600 series) ──────────────────────────────
     "additional_cloud_init_write_files": {
         "id": "ORCH_FVT_PXEBOOT_V602",

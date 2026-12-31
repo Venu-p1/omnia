@@ -127,7 +127,8 @@
           "wget",
           "cloud_init",
           "glibc_langpack_en",
-          "gedit"
+          "gedit",
+          "ktest"
         ]
       },
       "admin_debug_group": {
@@ -2462,6 +2463,29 @@
       "kernel": {
         "name": "kernel",
         "packagetype": "rpm",
+        "sources": [
+          {
+            "architecture": "x86_64",
+            "reponame": "baseos",
+            "name": "rhel",
+            "version": [
+              "10.0"
+            ]
+          },
+          {
+            "architecture": "aarch64",
+            "reponame": "baseos",
+            "name": "rhel",
+            "version": [
+              "10.0"
+            ]
+          }
+        ]
+      },
+      "ktest": {
+        "name": "ktest",
+        "packagetype": "rpm",
+        "description": "Kernel validation suite (kselftest)",
         "sources": [
           {
             "architecture": "x86_64",

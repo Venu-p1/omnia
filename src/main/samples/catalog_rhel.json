@@ -519,7 +519,8 @@
           "wget",
           "cloud_init",
           "glibc_langpack_en",
-          "gedit"
+          "gedit",
+          "ktest"
         ]
       },
       "baseos_group_10.2": {
@@ -562,7 +563,8 @@
           "wget",
           "cloud_init",
           "glibc_langpack_en",
-          "gedit"
+          "gedit",
+          "ktest"
         ]
       }
     },
@@ -815,6 +817,31 @@
       "kernel": {
         "name": "kernel",
         "packagetype": "rpm",
+        "sources": [
+          {
+            "architecture": "x86_64",
+            "reponame": "baseos",
+            "name": "rhel",
+            "version": [
+              "10.2",
+              "10.0"
+            ]
+          },
+          {
+            "architecture": "aarch64",
+            "reponame": "baseos",
+            "name": "rhel",
+            "version": [
+              "10.2",
+              "10.0"
+            ]
+          }
+        ]
+      },
+      "ktest": {
+        "name": "ktest",
+        "packagetype": "rpm",
+        "description": "Kernel validation suite (kselftest)",
         "sources": [
           {
             "architecture": "x86_64",

@@ -262,6 +262,7 @@ def pytest_configure(config):
         "additional_cloud_init": "Additional cloud-init post-boot verification checks",
         "mount_config": "NFS mount_config post-boot verification checks",
         "minimal_os": "Minimal OS validation for OS-only provisioned nodes",
+        "ktest": "Kernel validation suite (kselftest) post-boot verification checks",
         "boot_image": "Provisioned boot image identity and architecture checks",
         "powervault_infrastructure": "PowerVault iSCSI and multipath infrastructure checks",
         "powervault_mounts": "PowerVault partition, filesystem, and mount checks",

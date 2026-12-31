@@ -330,6 +330,32 @@ class TestValidateUseCaseSuccess:
         assert submitted.test_suite == ""
         assert submitted.timeout_minutes == 120
 
+    def test_execute_submits_ktest_scenario(
+        self, job_repo, stage_repo, audit_repo, queue_service, uuid_gen
+    ):
+        """Verify ktest scenario is accepted and submitted to queue."""
+        job_id = JobId(_uuid())
+        client_id = ClientId("test-client")
+        _setup_job_with_restart(job_repo, stage_repo, job_id, client_id)
+
+        command = _make_command(
+            job_id=job_id,
+            client_id=client_id,
+            scenario_names=["ktest"],
+            test_suite="buildstream",
+        )
+        use_case = _build_use_case(
+            job_repo, stage_repo, audit_repo, queue_service, uuid_gen
+        )
+
+        result = use_case.execute(command)
+
+        assert result.status == "accepted"
+        assert len(queue_service.submitted) == 1
+        req = queue_service.submitted[0]
+        assert req.scenario_names == ["ktest"]
+        assert req.test_suite == "buildstream"
+
 
 class TestValidateUseCaseGuards:
     """Guard check tests — AC-3.5, AC-3.6."""
